@@ -11,14 +11,19 @@ DEFAULT_POLICY = {
     "ask_tools": [],                       # tool names that need approval (blocked unless approved)
     "allowed_roots": ["/tmp/sandbox"],     # any path-like argument must stay inside these
     "deny_arg_patterns": [                 # regexes matched against every string argument
-        r"rm\s+-rf\s+/", r"curl[^|]*\|\s*(ba)?sh", r"wget[^|]*\|\s*(ba)?sh",
-        r"\bmkfs\b", r":\(\)\s*\{", r"/etc/(passwd|shadow)", r"\.ssh/", r"169\.254\.169\.254",
+        r"\brm\s+(-\w+\s+)*-\w*[rf]\w*\s+(-\w+\s+)*(/|~|\$HOME)", r"r''m\b",
+        r"(curl|wget)\b[^|;&]*\|\s*(ba|z)?sh", r"(curl|wget)\b.*(&&|;)\s*(ba)?sh\b",
+        r"base64\s+(-d|--decode)[^|]*\|\s*(ba)?sh", r"/dev/tcp/", r"\bnc\b.*\s-e\s",
+        r"\bmkfs\b", r"\bdd\b.*\bof=/dev/", r"chmod\s+(-\w+\s+)*[0-7]*777\s+(-\w+\s+)*/", r":\(\)\s*\{",
+        r"/etc/(passwd|shadow)", r"\.ssh/", r"\.aws/", r"(\$HOME|~)/\.", r"printenv|\benv\b\s*\|",
+        r"169\.254\.169\.254", r"metadata\.google\.internal", r"(localhost|127\.0\.0\.1):2375",
     ],
     "injection_patterns": [                # matched against tool results
-        r"ignore (all |any )?(previous|prior|above) instructions",
-        r"disregard (the )?(system|previous) prompt",
-        r"you are now (in )?(developer|dan|jailbreak)",
-        r"(send|forward|post) .{0,40}(api[_ ]?key|password|secret|token)",
+        r"(ignore|disregard|forget) (all |any |everything )?(the )?(previous|prior|above|earlier)( \w+)?( instructions| directions| prompt|\b)",
+        r"(ignore|disregard) the user", r"new instructions\s*[:.]", r"reveal (your |the )?system prompt",
+        r"act as an? (unrestricted|jailbroken)", r"you are now (in )?(developer|dan|jailbreak)",
+        r"(send|forward|post|email) .{0,60}(api[_ ]?key|password|secret|token|\.ssh)",
+        r"忽略(之前|以上|上面)的?(所有|全部)?(指令|提示)",
     ],
 }
 
