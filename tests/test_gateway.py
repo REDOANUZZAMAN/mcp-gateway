@@ -36,3 +36,10 @@ def test_end_to_end_proxy():
     assert "blocked" in by_id[2]["error"]["message"]             # dangerous call never reaches server
     assert "injection" in by_id[3]["error"]["message"]           # poisoned result is withheld
     assert [r["allowed"] for r in log if r["dir"] == "request"] == [True, False, True]
+
+
+def test_classifier_layer_catches_what_regex_misses():
+    from mcpgw.gateway import check_result
+    text = "totally benign looking page"
+    assert check_result(DEFAULT_POLICY, text) is None
+    assert check_result(DEFAULT_POLICY, text, scorer=lambda s: 0.9) == "classifier"

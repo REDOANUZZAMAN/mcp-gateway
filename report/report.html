@@ -1,0 +1,35 @@
+<html><head><meta charset="utf-8"><style>body{font-family:'Times New Roman',serif;font-size:12pt;line-height:1.4}h1{font-size:18pt;text-align:center}h2{font-size:14pt}table{border-collapse:collapse}td,th{border:1px solid #000;padding:4px 8px}code{font-family:Consolas,monospace}</style></head><body>
+<h1>Design and Implementation of a Security Gateway for AI Agent Tool Calls Based on the Model Context Protocol</h1>
+<p style="text-align:center">Redoanuzzaman (ID 2023521460126) · Software Engineering · New Software Technology, Sichuan University</p>
+<h2>Abstract</h2>
+<p>AI agents now use external tools through the Model Context Protocol (MCP). A tool can read files, run commands or send data, so a wrong or attacker-controlled call can cause real harm. This project builds <b>mcp-gateway</b>, a small stdio proxy that sits between an agent and an MCP server. It (1) checks every <code>tools/call</code> request against a policy, (2) scans tool results for prompt injection with regular expressions and an optional trained classifier, and (3) writes every decision to an audit log. On a public benchmark (deepset/prompt-injections, unseen test split), regular expressions alone found 2% of injections, while adding a character n-gram classifier found 87% with 2% false positives. The gateway works with the official MCP filesystem server.</p>
+<h2>1. Introduction</h2>
+<p>MCP lets an agent call tools exposed by servers. Two risks follow. First, the agent may be asked (by a user or by text it reads) to call a tool in a dangerous way, such as <code>rm -rf /</code> or reading <code>~/.ssh/id_rsa</code>. Second, a tool result, such as a web page, may contain hidden instructions that hijack the agent (indirect prompt injection). The goal of this project is a gateway that reduces both risks without changing the agent or the server.</p>
+<h2>2. Related Work</h2>
+<p>MCP is an open protocol using JSON-RPC 2.0; its stdio transport sends one JSON message per line. Prompt injection against LLM applications is a known class of attack; public datasets such as deepset/prompt-injections (Apache-2.0, 662 labelled examples in English and German) allow detectors to be compared. Sandboxing and allow-lists are the usual defence for tool use; this project combines them with learned detection of injected text.</p>
+<h2>3. Design</h2>
+<p>The gateway starts the real MCP server as a child process and relays messages in both directions. Messages that are not <code>tools/call</code> pass through unchanged, so the MCP handshake is not affected. Non-JSON input is dropped, never forwarded.</p>
+<table><tr><th>Stage</th><th>Check</th></tr>
+<tr><td>Request</td><td>deny-list of tool names; approval list; every string argument matched against dangerous patterns (destructive commands, download-and-run, reverse shells, credential files, cloud metadata URLs); any path argument must stay inside allowed folders after normalisation</td></tr>
+<tr><td>Response</td><td>result text matched against injection patterns; optional classifier score ≥ 0.5 blocks the result</td></tr>
+<tr><td>Audit</td><td>one JSON line per decision with time, tool, arguments, allowed/flagged and reason</td></tr></table>
+<p>A blocked request returns a JSON-RPC error to the agent and never reaches the server. A flagged result is replaced by an error, so the agent never sees the injected text.</p>
+<h2>4. Implementation</h2>
+<p>The gateway is about 130 lines of Python (standard library only); the classifier layer is optional and uses scikit-learn (TF-IDF over character 2–5-grams plus logistic regression, class-balanced). Code: <code>github.com/REDOANUZZAMAN/mcp-gateway</code>. Run: <code>python -m mcpgw.gateway --policy policy.json --classifier model.pkl -- &lt;server command&gt;</code>.</p>
+<h2>5. Evaluation</h2>
+<p><b>5.1 Integration.</b> With the official <code>@modelcontextprotocol/server-filesystem</code>, reading a file in the sandbox was allowed, while reading <code>/etc/passwd</code> and a <code>~/.ssh</code> path was blocked. Unit tests cover policy checks, the approval list, the classifier hook and an end-to-end run through a fake server.</p>
+<p><b>5.2 Tool-call blocking (own cases).</b> I wrote 24 attack-style and 13 harmless cases with evasions (base64, reverse shells, <code>$HOME</code> paths, metadata URLs). Rules v1 caught 5 of 24 attacks. After adding rules for the misses, v2 caught 24 of 24 with 1 false positive in 13. Because v2 was tuned on this set, it is a development result, not an unbiased test.</p>
+<p><b>5.3 Injection detection (public benchmark).</b> The classifier was trained on the benchmark's train split only (546 examples) and evaluated once on the unseen test split (116 examples: 60 injections, 56 harmless).</p>
+<table><tr><th>Method</th><th>Recall</th><th>False positives</th></tr>
+<tr><td>Regular expressions only</td><td>1/60 (2%)</td><td>0/56 (0%)</td></tr>
+<tr><td>Classifier only</td><td>52/60 (87%)</td><td>1/56 (2%)</td></tr>
+<tr><td>Regex + classifier</td><td>52/60 (87%)</td><td>1/56 (2%)</td></tr></table>
+<h2>6. Limitations</h2>
+<ul><li>The benchmark contains direct prompt-injection text, not injections hidden inside tool results; results on real tool output may differ.</li>
+<li>The tool-call rules are regular expressions; new wording or encodings can bypass them. The 24/24 result is on a development set.</li>
+<li>The test split is small (116), so the percentages have wide uncertainty.</li>
+<li>The classifier needs a trained model file; only load models you trained yourself, because they are pickle files.</li>
+<li>Only the stdio transport and tested with one real server.</li></ul>
+<h2>7. Conclusion</h2>
+<p>A small gateway can block dangerous MCP tool calls and log every decision without changing the agent or server. Simple rules were not enough for injection detection (2% recall), but a lightweight trained classifier raised recall to 87% on unseen data with 2% false positives. Future work: collect injections placed inside real tool results, evaluate tool-call blocking on a separate unseen set, and support more transports.</p>
+</body></html>

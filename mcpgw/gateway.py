@@ -56,20 +56,23 @@ def check_call(policy, name, args, approved=frozenset()):
     return True, "ok"
 
 
-def check_result(policy, result):
-    """Return the injection pattern found in a tool result, or None."""
+def check_result(policy, result, scorer=None, threshold=0.5):
+    """Return why a tool result looks like prompt injection (regex or classifier), else None."""
     for s in strings(result):
         for p in policy["injection_patterns"]:
             if re.search(p, s, re.I):
                 return p
+        if scorer and scorer(s) >= threshold:
+            return "classifier"
     return None
 
 
 class Gateway:
-    def __init__(self, upstream_cmd, policy=None, log_path="audit.jsonl", approved=()):
+    def __init__(self, upstream_cmd, policy=None, log_path="audit.jsonl", approved=(), scorer=None):
         self.policy = {**DEFAULT_POLICY, **(policy or {})}
         self.approved = frozenset(approved)
         self.log_path = log_path
+        self.scorer = scorer
         self.pending = {}                  # request id -> tool name, to label results in the log
         self.lock = threading.Lock()
         self.up = subprocess.Popen(upstream_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -107,7 +110,7 @@ class Gateway:
             return
         if "result" in msg and msg.get("id") in self.pending:
             name = self.pending.pop(msg["id"])
-            hit = check_result(self.policy, msg["result"])
+            hit = check_result(self.policy, msg["result"], self.scorer)
             self.audit(dir="response", tool=name, flagged=bool(hit), reason=hit)
             if hit:
                 msg = {"jsonrpc": "2.0", "id": msg["id"],
@@ -129,10 +132,15 @@ def main():
     ap.add_argument("--policy", help="JSON policy file (overrides defaults)")
     ap.add_argument("--log", default="audit.jsonl")
     ap.add_argument("--approve", action="append", default=[], help="tool name pre-approved for ask_tools")
+    ap.add_argument("--classifier", help="pickled model from mcpgw.classifier (second injection layer)")
     ap.add_argument("upstream", nargs="+", help="command that starts the real MCP server")
     a = ap.parse_args()
     policy = json.load(open(a.policy)) if a.policy else None
-    Gateway(a.upstream, policy, a.log, a.approve).run()
+    scorer = None
+    if a.classifier:
+        from .classifier import load
+        scorer = load(a.classifier)
+    Gateway(a.upstream, policy, a.log, a.approve, scorer).run()
 
 
 if __name__ == "__main__":
